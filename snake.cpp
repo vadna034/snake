@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <termios.h>
+#include <list>
 
 #define KEY_UP 72
 #define KEY_LEFT 75
@@ -42,14 +43,15 @@ const std::map<char, std::pair<int,int>> directionsToModifiers = {
 };
 
 struct Snake {
-    std::pair<int,int> pos;
+    
+    std::list<std::pair<int,int>> pos;
     char dir;
 };
 
 int main(){
     std::vector<std::vector<int>> board(BOARD_SIZE, std::vector<int>(BOARD_SIZE, 0));
     board[startPos.first][startPos.second] = SNAKE;
-    Snake snake = {startPos, RIGHT};
+    Snake snake = {{startPos}, RIGHT};
 
     std::thread first (getChar, std::ref(snake));
 
@@ -73,16 +75,19 @@ void printBoard(const std::vector<std::vector<int>>& board){
 }
 
 void updateBoard(std::vector<std::vector<int>>& board, Snake& snake){
-    board[snake.pos.first][snake.pos.second] = OPEN;
-    // Update snake position
-    const std::pair mod = directionsToModifiers.at(snake.dir);
-    snake.pos.first = ((snake.pos.first + mod.first) + BOARD_SIZE) % BOARD_SIZE;
-    snake.pos.second = ((snake.pos.second + mod.second) + BOARD_SIZE) % BOARD_SIZE;
 
+    auto mod = directionsToModifiers.at(snake.dir);
+    auto front = snake.pos.front();
+    snake.pos.push_front( {((front.first + mod.first) + BOARD_SIZE) % BOARD_SIZE, 
+         ((front.second + mod.second) + BOARD_SIZE) % BOARD_SIZE, });
 
-    board[snake.pos.first][snake.pos.second] = SNAKE;
+    auto newFront = snake.pos.front();
+    auto back = snake.pos.back();
 
-    return;
+    board[newFront.first][newFront.second] = SNAKE;
+    board[back.first][back.second] = OPEN;
+
+    snake.pos.pop_back();
 }
 
 void getChar(Snake& snake){
