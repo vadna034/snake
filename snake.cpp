@@ -11,6 +11,10 @@
 #include <unistd.h>
 #include <termios.h>
 #include <list>
+#include <stdlib.h>
+#include <string>
+#include <iostream>
+#include <atomic>
 
 #define KEY_UP 72
 #define KEY_LEFT 75
@@ -21,12 +25,6 @@ const std::pair<int,int> startPos = {5, 5};
 const std::pair<int,int> foodPos = {15, 15};
 
 const int BOARD_SIZE = 20;
-
-enum {
-    OPEN = 0,
-    SNAKE = 1, 
-    FOOD = 2
-};
 
 enum {
     UP = 'u',
@@ -43,29 +41,47 @@ const std::map<char, std::pair<int,int>> directionsToModifiers = {
 };
 
 struct Snake {
-    
     std::list<std::pair<int,int>> pos;
     char dir;
+    char prevMove;
+    std::atomic<bool> gameOver;
 };
 
 int main(){
-    std::vector<std::vector<int>> board(BOARD_SIZE, std::vector<int>(BOARD_SIZE, 0));
+    srand(time(NULL));
+
+    std::vector<std::vector<BOARD_ELEMENT>> board(BOARD_SIZE, std::vector<BOARD_ELEMENT>(BOARD_SIZE, OPEN));
     board[startPos.first][startPos.second] = SNAKE;
-    Snake snake = {{startPos}, RIGHT};
+    board[foodPos.first][foodPos.second] = FOOD;
+    Snake snake = {{startPos}, RIGHT, 'r', false};
 
     std::thread first (getChar, std::ref(snake));
+    GAME_STATE state = PLAYING;
 
-    while(true){
+    while(state == PLAYING){
         printBoard(board);
-        updateBoard(board, snake);
+        state = updateBoard(board, snake);
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        if(state == 0){
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        } else {
+            printf("\n\n\n");
+            std::string wonOrLost = state == LOST ? "LOST" : "WON";
+            std::cout << "YOU " + wonOrLost + ": final score " << snake.pos.size();
+            snake.gameOver = true;
+        }
     }
 
     first.join();
+
+    return 0;
 }
 
-void printBoard(const std::vector<std::vector<int>>& board){
+void printBoard(const std::vector<std::vector<BOARD_ELEMENT>>& board){
+    for(int i=0; i<50; i++){
+        printf("\n");
+    }
+
     for(auto row : board){
         for(auto cell : row){
             printf("%d  ", cell);
@@ -74,20 +90,46 @@ void printBoard(const std::vector<std::vector<int>>& board){
     }
 }
 
-void updateBoard(std::vector<std::vector<int>>& board, Snake& snake){
+GAME_STATE updateBoard(std::vector<std::vector<BOARD_ELEMENT>>& board, Snake& snake){
 
     auto mod = directionsToModifiers.at(snake.dir);
     auto front = snake.pos.front();
     snake.pos.push_front( {((front.first + mod.first) + BOARD_SIZE) % BOARD_SIZE, 
          ((front.second + mod.second) + BOARD_SIZE) % BOARD_SIZE, });
+    snake.prevMove = snake.dir;
 
     auto newFront = snake.pos.front();
-    auto back = snake.pos.back();
+    bool ateFood = board[newFront.first][newFront.second] == FOOD;
+    bool collideWithSnake = board[newFront.first][newFront.second] == SNAKE;
+    bool collideWithTail = newFront.first == snake.pos.back().first && newFront.second == snake.pos.back().second;
+
+    if(collideWithSnake && !collideWithTail){
+        return LOST;
+    }
 
     board[newFront.first][newFront.second] = SNAKE;
-    board[back.first][back.second] = OPEN;
+    
+    if(ateFood){
+        std::vector<std::pair<int,int>> memo;
+        int openSquares = BOARD_SIZE * BOARD_SIZE - snake.pos.size();
+        if(openSquares == 0) return WON;
+        int foodIndex = rand() % openSquares;
+        int countFound = -1;
 
-    snake.pos.pop_back();
+        for(unsigned int i=0; i<board.size() && countFound != foodIndex; i++){
+            for(unsigned int j=0; j<board[i].size() && countFound != foodIndex; j++){
+                countFound += board[i][j] == OPEN; 
+                if(countFound == foodIndex) board[i][j] = FOOD;
+            }
+        }
+    }
+    else { 
+        auto back = snake.pos.back();
+        board[back.first][back.second] = OPEN;
+        snake.pos.pop_back();
+    }
+
+    return PLAYING;
 }
 
 void getChar(Snake& snake){
@@ -104,24 +146,24 @@ void getChar(Snake& snake){
     int old_flags = fcntl(STDIN_FILENO, F_GETFL, 0);
     fcntl(STDIN_FILENO, F_SETFL, old_flags | O_NONBLOCK);
 
-    while(true){
+    while(!snake.gameOver){
         while(read(STDIN_FILENO, &c, 1) > 0) {
             switch(c){
                 case 'w':
                 case 'W':
-                    snake.dir = UP; 
+                    if(snake.prevMove != DOWN) snake.dir = UP; 
                     break;
                 case 's':
                 case 'S':
-                    snake.dir = DOWN;
+                    if(snake.prevMove != UP) snake.dir = DOWN;
                     break;
                 case 'a':
                 case 'A':
-                    snake.dir = LEFT;
+                    if(snake.prevMove != RIGHT) snake.dir = LEFT;
                     break;
                 case 'd':
                 case 'D':
-                    snake.dir = RIGHT;
+                    if(snake.prevMove != LEFT) snake.dir = RIGHT;
                     break;
                 default:
                     break;
@@ -129,6 +171,8 @@ void getChar(Snake& snake){
         } 
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+
+    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);  // Apply new settings
 }
 
 

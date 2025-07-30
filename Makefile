@@ -3,7 +3,6 @@ CXX = g++
 
 # Compiler and linker flags
 CXXFLAGS = -Wall -g
-LDLIBS = -lncurses
 
 # Target
 TARGET = snake
@@ -17,11 +16,11 @@ all: $(TARGET)
 
 # Linking
 $(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $(TARGET) $(OBJS) $(LDLIBS)
+	$(CXX) $(CXXFLAGS) -o $(TARGET) $(OBJS)
 
 # Compilation
 %.o: %.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@ $(LDLIBS)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Clean
 clean:
